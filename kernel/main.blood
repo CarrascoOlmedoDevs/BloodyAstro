@@ -1,0 +1,37 @@
+namespace kernel
+
+// Trial and output are parallel triplets. Keep phase arithmetic identical to v1.
+@export("transit_depth")
+pub fn transit_depth(time: [f64], flux: [f64], trial: [f64], mut result: [f64]) -> i32 {
+    if time.len != flux.len { return 1 }
+    if result.len != trial.len { return 3 }
+    if trial.len % 3 != 0 { return 6 }
+    let count = trial.len / 3
+    for j in 0u64..count {
+        let k = j * 3
+        let period = trial[k]
+        let duration = trial[k + 1]
+        let epoch = trial[k + 2]
+        if period <= duration { return 4 }
+        if duration <= 0.0 { return 5 }
+        let limit = (duration / period) * 0.5
+        let inside = 0u64
+        let a = 0.0
+        let b = 0.0
+        for i in 0u64..time.len {
+            let turns = (time[i] - epoch) / period
+            let delta = turns - (turns + 0.5).floor()
+            if delta.abs() < limit {
+                inside += 1
+                a += flux[i]
+            } else {
+                b += flux[i]
+            }
+        }
+        if inside == 0 || inside == time.len { return 2 }
+        result[k] = b / (time.len - inside).to_f64() - a / inside.to_f64()
+        result[k + 1] = inside.to_f64()
+        result[k + 2] = (time.len - inside).to_f64()
+    }
+    0
+}

@@ -1,0 +1,52 @@
+namespace kernel
+
+// Binary search the exact phase predicates, including the strict window edges.
+@export("transit_depth")
+pub fn transit_depth(time: [f64], prefix: [f64], trial: [f64], mut result: [f64]) -> i32 {
+    let n = time.len
+    if n == 0 { return 1 }
+    if prefix.len != n + 1 { return 1 }
+    if result.len != trial.len { return 3 }
+    if trial.len % 3 != 0 { return 6 }
+    let count = trial.len / 3
+    for j in 0u64..count {
+        let k = j * 3
+        let p = trial[k]
+        let d = trial[k + 1]
+        let e = trial[k + 2]
+        if p <= d { return 4 }
+        if d <= 0.0 { return 5 }
+        let limit = (d / p) * 0.5
+        let cycle = ((time[0] - e) / p + 0.5).floor()
+        let last = ((time[n - 1] - e) / p + 0.5).floor()
+        if cycle.abs() > 1.0e12 { return 7 }
+        if last.abs() > 1.0e12 { return 7 }
+        if last - cycle > n.to_f64() { return 7 }
+        let inside = 0u64
+        let sum = 0.0
+        let low = 0u64
+        while cycle <= last {
+            let high = n
+            while low < high {
+                let mid = low + (high - low) / 2
+                let phase = (time[mid] - e) / p
+                if phase - cycle <= -limit { low = mid + 1 } else { high = mid }
+            }
+            let start = low
+            high = n
+            while low < high {
+                let mid = low + (high - low) / 2
+                let phase = (time[mid] - e) / p
+                if phase - cycle < limit { low = mid + 1 } else { high = mid }
+            }
+            inside += low - start
+            sum += prefix[low] - prefix[start]
+            cycle += 1.0
+        }
+        if inside == 0 || inside == n { return 2 }
+        result[k] = (prefix[n] - sum) / (n - inside).to_f64() - sum / inside.to_f64()
+        result[k + 1] = inside.to_f64()
+        result[k + 2] = (n - inside).to_f64()
+    }
+    0
+}

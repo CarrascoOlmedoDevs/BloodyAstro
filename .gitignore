@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.blood/
+*.npz
+*.fits
+*.env
+.env*
+*.zip
+boxcy.c
+boxcy*.so
