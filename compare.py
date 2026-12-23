@@ -3,7 +3,7 @@ import time,sys,platform,random,json,hashlib,csv,os,statistics
 from pathlib import Path
 from importlib.metadata import version
 import numpy as np
-from bloodpy import Engine,Measurement
+from bloodyastro import Engine,Measurement
 clock=time.perf_counter_ns
 def stats(v):
  return {k:round(float(a),6) for k,a in [('median_ms',np.median(v)),('p95_ms',np.percentile(v,95)),('mean_ms',np.mean(v)),('std_ms',np.std(v)),('total_ms',np.sum(v))]}
@@ -69,7 +69,7 @@ if __name__=='__main__':
     mask=model.transit_mask(t,p,d,e);n=int(mask.sum())
     return Measurement(float(f[~mask].mean()-f[mask].mean()),n,len(t)-n)
    cases=[(2.341,.14,t[0]),(4.7501,.23,t[100]),(9.215,.35,t[120])]
-   funcs=dict(astropy=reference,numpy=lambda *args:vector(t,f,*args),bloodpy=lambda *args:engine.measure(t,f,*args),resident=reuse)
+   funcs=dict(astropy=reference,numpy=lambda *args:vector(t,f,*args),bloodyastro=lambda *args:engine.measure(t,f,*args),resident=reuse)
    for k in funcs:times.setdefault(k,[])
    errors=bench(cases,funcs,writer,path.stem)
    for k,v in errors.items():result['errors'][k]=max(v,result['errors'].get(k,0))

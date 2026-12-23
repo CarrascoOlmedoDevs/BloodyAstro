@@ -1,4 +1,4 @@
-from bloodpy import Engine
+from bloodyastro import Engine
 from pathlib import Path
 import numpy as np
 import sys

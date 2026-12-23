@@ -1,5 +1,5 @@
-from indexed.bloodpy import IndexedEngine
-from bloodpy import Engine
+from indexed.bloodyastro import IndexedEngine
+from bloodyastro import Engine
 from pathlib import Path
 import numpy as np,sys,json,time
 a=Engine()

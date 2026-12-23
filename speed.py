@@ -1,8 +1,8 @@
 from pathlib import Path
 import numpy as np,sys,json,random,csv,time,hashlib
 from astropy.timeseries import BoxLeastSquares
-from original.bloodpy import Engine as V1
-from bloodpy import Engine
+from original.bloodyastro import Engine as V1
+from bloodyastro import Engine
 from compare import vector,stats,same,resident
 clock=time.perf_counter_ns
 v1=V1('original/kernel.wasm')
@@ -23,7 +23,7 @@ with open('speed.csv','w',newline='') as fd:
     ref=[]
     for p,d,e in cases:
         mask=model.transit_mask(t,p,d,e)
-        from bloodpy import Measurement
+        from bloodyastro import Measurement
         ref.append(Measurement(float(f[~mask].mean()-f[mask].mean()),int(mask.sum()),int((~mask).sum())))
     curve=v2.prepare(t,f)
     funcs={'original':lambda:[v1.measure(t,f,*c) for c in cases],

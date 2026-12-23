@@ -1,9 +1,9 @@
-# BloodPy indexed photometry
+# BloodyAstro indexed photometry
 
 From the repository root, install requirements.txt and run python test_index.py.
 
 ```python
-from indexed.bloodpy import IndexedEngine
+from indexed.bloodyastro import IndexedEngine
 import numpy as np
 t = np.arange(64795) * .02043365
 f = 1. - .005 * (np.abs(t/2.341 - np.rint(t/2.341)) < .07/2.341)

@@ -1,4 +1,4 @@
-from bloodpy import Engine
+from bloodyastro import Engine
 import numpy as np,sys
 from concurrent.futures import ThreadPoolExecutor
 engine=Engine(sys.argv[1] if len(sys.argv)>1 else None)

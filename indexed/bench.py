@@ -1,4 +1,4 @@
-from bloodpy import IndexedEngine
+from bloodyastro import IndexedEngine
 import boxcy, time, random, json, statistics, numpy as np
 rng=np.random.default_rng(814)
 order=random.Random(826)

@@ -1,5 +1,5 @@
-from indexed.bloodpy import IndexedEngine
-from bloodpy import Engine
+from indexed.bloodyastro import IndexedEngine
+from bloodyastro import Engine
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 rng=np.random.default_rng(42)
