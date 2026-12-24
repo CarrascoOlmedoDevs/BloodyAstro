@@ -1,6 +1,3 @@
 * text=auto
-*.sh text eol=lf
-*.wasm binary
-*.so binary
-/kernel.h linguist-generated=true
-/indexed/kernel.h linguist-generated=true
+*.blood text eol=lf
+*.rst text eol=lf

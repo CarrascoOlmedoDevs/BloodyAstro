@@ -1,0 +1,43 @@
+namespace bloodyastro
+
+pub fn bench_direct(mut b: std.perf.Bencher) -> u64 { depth_run(mut b, false) }
+pub fn bench_indexed(mut b: std.perf.Bencher) -> u64 { depth_run(mut b, true) }
+
+priv fn depth_run(mut b: std.perf.Bencher, indexed: bool) -> u64 {
+    let t: Vec<f64> = [i.to_f64() / 64.0 for i in 0u64..16384]
+    let f: Vec<f64> = [if i % 192 < 5 { 0.99 } else { 1.0 } for i in 0u64..16384]
+    let trials: Vec<f64> = []
+    for i in 0u64..256 {
+        trials.push(2.0 + i.to_f64() / 16.0)
+        trials.push(0.125)
+        trials.push(0.0)
+    }
+    let h = 0u64
+    while b.step() {
+        let r = measure(t.view_of(), f.view_of(), trials.view_of(), indexed)
+        assert r.len() == 768
+        let a = 0u64
+        for i in 0u64..256 { a = a.wrapping_mul(31) ^ r[i * 3 + 1].to_bits() }
+        h = std.u64.black_box(a)
+    }
+    h
+}
+
+pub fn bench_bls(mut b: std.perf.Bencher) -> u64 {
+    let t: Vec<f64> = [i.to_f64() / 50.0 for i in 0u64..3000]
+    let f: Vec<f64> = [if i % 150 < 4 || i % 150 > 146 { 0.99 } else { 1.0 } for i in 0u64..3000]
+    let p: Vec<f64> = [2.5 + i.to_f64() / 400.0 for i in 0u64..401]
+    let data: Vec<f64> = Vec.filled(3 * t.len(), 1.0e6)
+    for i in 0u64..t.len() {
+        data[i] = t[i]
+        data[t.len() + i] = (f[i] - 1.0) * 1.0e6
+    }
+    let d: Vec<f64> = [0.08, 0.14, 0.20]
+    let h = 0u64
+    while b.step() {
+        let r = chunk(data.view_of(), p.view_of(), d.view_of(), 0.008, 10, 0.0, 0, p.len())
+        assert r.len() == 3208
+        h = std.u64.black_box(r[1601].to_bits())
+    }
+    h
+}

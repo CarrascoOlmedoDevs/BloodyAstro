@@ -1,0 +1,108 @@
+namespace bloodyastro
+
+priv fn finite(xs: [f64]) -> bool {
+    for x in xs { if !x.is_finite() { return false } }
+    true
+}
+
+/// Rows are depth, inside count, outside count. An empty vector signals a rejected batch.
+pub fn measure(time: [f64], flux: [f64], trials: [f64], indexed: bool) -> Vec<f64> {
+    if time.len == 0 || time.len != flux.len || trials.len == 0 || trials.len % 3 != 0 { return [] }
+    if !finite(time) || !finite(flux) || !finite(trials) { return [] }
+    let out: Vec<f64> = Vec.filled(trials.len, 0.0)
+    if indexed {
+        let mean = 0.0
+        for i in 0u64..time.len {
+            if i > 0 && time[i] < time[i - 1] { return [] }
+            mean += flux[i]
+        }
+        mean /= time.len.to_f64()
+        let prefix: Vec<f64> = [0.0]
+        for x in flux {
+            let next = prefix[prefix.len() - 1] + (x - mean)
+            prefix.push(next)
+        }
+        if indexed_kernel(time, prefix.view_of(), trials, mut out) != 0 { return [] }
+    } else {
+        if direct_kernel(time, flux, trials, mut out) != 0 { return [] }
+    }
+    if !finite(out.view_of()) { return [] }
+    out
+}
+
+priv fn chunk(data: [f64], periods: [f64], durations: [f64], step: f64, pad: u64, origin: f64, lo: u64, hi: u64) -> Vec<f64> {
+    let grid: Vec<f64> = [step, pad.to_f64(), durations.len.to_f64()]
+    for d in durations { grid.push((d / step + 0.5).floor()) }
+    let longest = 0.0
+    for i in lo..hi {
+        grid.push(periods[i])
+        if periods[i] > longest { longest = periods[i] }
+    }
+    let size = 2 * ((longest / step).ceil().to_u64() + pad + 1)
+    let scratch: Vec<f64> = Vec.filled(size, 0.0)
+    let raw: Vec<f64> = Vec.filled((hi - lo) * 5, 0.0)
+    if weighted_kernel(data, grid.view_of(), mut scratch, mut raw) != 0 { return [] }
+    let out: Vec<f64> = Vec.new()
+    for i in lo..hi {
+        let k = (i - lo) * 5
+        let err = raw[k + 2].sqrt()
+        let dur = raw[k + 3]
+        let center = raw[k + 4] + 0.5 * dur
+        let epoch = center % periods[i] + origin
+        for x in [periods[i], raw[k], raw[k + 1], err, dur, epoch, raw[k + 1] / err, raw[k]] { out.push(x) }
+    }
+    if !finite(out.view_of()) { return [] }
+    out
+}
+
+/// Eight values per period in input order. Empty errors select unit weights.
+pub fn power(time: [f64], flux: [f64], errors: [f64], periods: [f64], durations: [f64], pad: u64, workers: u64) -> Vec<f64> needs { std.tasks.Tasks } {
+    let n = time.len
+    if n == 0 || n != flux.len || (errors.len != 0 && errors.len != n) { return [] }
+    if periods.len == 0 || durations.len == 0 || workers < 1 || workers > 12 || pad < 1 || pad > 1000 { return [] }
+    if !finite(time) || !finite(flux) || !finite(errors) || !finite(periods) || !finite(durations) { return [] }
+    let shortest = durations[0]
+    let widest = durations[0]
+    for d in durations {
+        if d <= 0.0 { return [] }
+        if d < shortest { shortest = d }
+        if d > widest { widest = d }
+    }
+    let step = shortest / pad.to_f64()
+    if step <= 0.0 { return [] }
+    let bins = 0u64
+    for p in periods {
+        if p <= widest || p / step > 1.0e7 { return [] }
+        let count = (p / step).ceil().to_u64()
+        if count > bins { bins = count }
+    }
+    let jobs = if periods.len < workers { periods.len } else { workers }
+    if 3 * n + 14 * periods.len + jobs * (durations.len + 3 + 2 * (bins + pad + 1)) > 32000000 { return [] }
+    let origin = time[0]
+    for t in time { if t < origin { origin = t } }
+    let sorted: Vec<f64> = [x for x in flux]
+    std.perf.stats.sort_f64(mut sorted)
+    let median = std.perf.stats.median_sorted(sorted.view_of())
+    let data: Vec<f64> = Vec.filled(3 * n, 0.0)
+    for i in 0u64..n {
+        let dy = if errors.len == 0 { 1.0 } else { errors[i] }
+        if dy <= 0.0 { return [] }
+        let w = 1.0 / (dy * dy)
+        if w <= 0.0 { return [] }
+        data[i] = time[i] - origin
+        data[n + i] = (flux[i] - median) * w
+        data[2 * n + i] = w
+    }
+    if !finite(data.view_of()) { return [] }
+    if jobs == 1 { return chunk(data.view_of(), periods, durations, step, pad, origin, 0, periods.len) }
+    let indices: Vec<u64> = [i for i in 0u64..jobs]
+    let parts = std.tasks.par_map(indices.view_of(), |i: u64| -> Vec<f64> {
+        chunk(data.view_of(), periods, durations, step, pad, origin, i * periods.len / jobs, (i + 1) * periods.len / jobs)
+    })
+    let result: Vec<f64> = Vec.new()
+    for part in parts {
+        if part.len() == 0 { return [] }
+        for x in part { result.push(x) }
+    }
+    result
+}

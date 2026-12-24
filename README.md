@@ -2,164 +2,94 @@
 
 ![BloodyAstro — Transit photometry in Blood](docs/bloodyastro.svg)
 
-<p>
-  <a href="bloodyastro_bls/kernel/main.blood"><img alt="Numerical kernels written in Blood" src="https://img.shields.io/badge/Kernels-Blood-b90b2e" height="26"></a>
-  <a href="https://blood.tools/community/1509349948"><img alt="Blood Tools community package" src="https://img.shields.io/badge/Blood%20Tools-Community%20Package-c81c3c" height="26"></a>
-  <a href="https://blood.tools/developers/CarrascoOlmedoDevs"><img alt="Blood Tools · The First 100 #002" src="https://blood.tools/badges/founder/002.svg" height="26"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-385579" height="26"></a>
-</p>
+[![Written in Blood](https://img.shields.io/badge/Source-100%25%20Blood-b90b2e)](src/) [![Blood Tools community package](https://img.shields.io/badge/Blood%20Tools-Community%20Package-c81c3c)](https://blood.tools/community/1509349948) [![MIT](https://img.shields.io/badge/License-MIT-385579)](LICENSE)
 
-**Find periodic dips in stellar brightness and measure their depth.** BloodyAstro runs the numerical work in [Blood](https://blood-lang.org/) and exposes it through Python and NumPy. The bundled WebAssembly modules let you try all three engines without installing the Blood compiler.
+<a href="https://blood.tools/developers/CarrascoOlmedoDevs"><img alt="Blood Tools · The First 100 #002" src="https://blood.tools/badges/founder/002.svg" height="26"></a>
 
-[First search](#recover-a-three-day-transit) · [Blood source](#powered-by-blood) · [Benchmarks](#performance) · [Build from source](#build-from-source)
+**Search light curves for periodic dips and measure transit depths.** The library, command-line interface, CSV reader, parallel search, tests and benchmarks are written in [Blood](https://blood-lang.org/). The native executable runs without Python, NumPy, Astropy or a WebAssembly runtime.
 
-## Where is the Blood code?
+**Coming from Python?** The [python-v1 branch](https://github.com/CarrascoOlmedoDevs/BloodyAstro/tree/python-v1) preserves the previous Python API, Wasm modules, Linux libraries and benchmarks. Pin [d36ccb0](https://github.com/CarrascoOlmedoDevs/BloodyAstro/commit/d36ccb081daafe4cc48c13d7f431871f5d99bb96) for reproducibility. The native CLI replaces the Python entry points on main.
 
-GitHub's [Linguist registry](https://github.com/github-linguist/linguist/blob/main/lib/linguist/languages.yml) currently omits `.blood` files from the language chart. The numerical kernels are written in Blood. Python handles the API, data preparation, worker scheduling, tests and benchmarks.
+## First transit search
 
-| Source | Files | Bytes in Git |
-| --- | ---: | ---: |
-| Python | 18 | 41,718 |
-| **Blood** · [weighted BLS](bloodyastro_bls/kernel/main.blood) · [direct](kernel/main.blood) · [indexed](indexed/kernel/main.blood) · [original](original/kernel/main.blood) | **8** | **7,161** |
-| Generated C headers | 2 | 3,464 |
-| Shell | 6 | 1,838 |
-| Cython | 1 | 575 |
+Tested on Windows x86-64 with Blood 0.0.21 and Clang 20.1.8. Use a configured local Blood toolchain. The following commands run from PowerShell.
 
-Snapshot at [e377f99](https://github.com/CarrascoOlmedoDevs/BloodyAstro/tree/e377f99047af70dabeaae6759f69c20f333a89a7), counting tracked source and header blobs by extension. Four of the eight Blood files are package declarations. Byte counts measure source size, not execution time.
-
-## Recover a three-day transit
-
-A planet crossing its star can briefly block some of the light we receive. If the dip repeats, its spacing gives a candidate orbital period. This example creates 60 days of observations with a 1% dip every three days. It then asks the search to recover the period from 401 possibilities.
-
-Use Python 3.11 in a fresh virtual environment. Run the following commands from a terminal.
-
-```sh
+```powershell
 git clone https://github.com/CarrascoOlmedoDevs/BloodyAstro.git
 cd BloodyAstro
-python -m pip install -r requirements.txt
+blood check
+blood test --release
+blood build bloodyastro.main --opt 3 -o bloodyastro.exe
+.\bloodyastro.exe demo
 ```
 
-Run this Python example from the repository root.
+The demo simulates a 1% dip every three days over 60 days. It evaluates 401 periods and three durations. The strongest period is **3.0 days**. A peak suggests a candidate. Stellar variability, eclipsing binaries and harmonics can also produce repeating dips.
 
-```python
-import numpy as np
-from bloodyastro_bls import BloodBLS
+## Analyze a CSV
 
-time = np.arange(0, 60, 0.02)  # days
-phase = (time + 1.5) % 3.0 - 1.5
-flux = 1.0 - 0.01 * (np.abs(phase) < 0.07)
-errors = np.full_like(time, 0.001)
+Use the [sample curve](docs/example.csv) or supply UTF-8 numeric rows with an optional exact header of `time,flux` or `time,flux,error`. Keep all times in one unit. Each row must have the same number of columns. Quoted fields and missing values are unsupported. The program reads the complete file into memory.
 
-model = BloodBLS(time, flux, errors, workers=4)
-try:
-    result = model.power(np.linspace(2.5, 3.5, 401), [0.08, 0.14, 0.20])
-    best = result.power.argmax()
-    print(f"Best period: {result.period[best]:.3f} days")
-finally:
-    model.close()
+```powershell
+.\bloodyastro.exe search docs/example.csv "0.9,1,1.1" "0.1,0.2" 2 10
+.\bloodyastro.exe direct docs/example.csv "1,0.1,0"
+.\bloodyastro.exe indexed docs/example.csv "1,0.1,0"
 ```
 
-Expected output is **`Best period: 3.000 days`**. The box least squares (BLS) search folds the observations at each trial period, slides a box across the folded curve and scores the best dip. Shorter error bars give an observation more weight. A peak can also come from an eclipsing binary, a harmonic or a systematic error. Confirming a planet requires additional evidence.
-
-## Choose an engine
-
-| Question | Python API | Execution |
+| Command | Arguments after the curve path | Output |
 | --- | --- | --- |
-| Which period, duration and phase best fit the dips? | [BloodBLS](bloodyastro_bls/README.md) | Parallel Wasm, likelihood objective |
-| How deep is a transit at a known epoch? | [Engine](bloodyastro.py) | Wasm or native Linux x86-64 |
-| How can I evaluate many fixed windows on sorted times? | [IndexedEngine](indexed/README.md) | Wasm or native Linux x86-64 |
+| `search` | Periods, durations, optional partitions (1–12, default 1), optional oversampling (1–1000, default 10) | One best box per period, preserving input order |
+| `direct` | One or more period, duration, epoch triples | Depth, inside count, outside count |
+| `indexed` | Same triples, with sorted timestamps | Same quantities using prefix sums and binary searches |
 
-For a known transit, the direct engine subtracts the mean flux inside the window from the mean outside. The result also includes both sample counts.
+Pass comma-separated lists or a quoted file reference such as `"@periods.csv"`. Grid files contain numbers separated by commas or newlines, without a header. Keep each fixed-window triple on one line. The sample has three measurements inside the one-day transit and nine outside. Both fixed-window engines return a depth of approximately 0.01.
 
-```python
-import numpy as np
-from bloodyastro import Engine
+## How it works
 
-time = np.arange(4096) / 64
-flux = np.where(np.arange(len(time)) % 64 == 0, 0.99, 1.0)
-cases = [(1.0, 0.01, 0.0), (2.0, 0.125, 0.0)]  # period, duration, epoch
-engine = Engine()
-print(engine.measure(time, flux, *cases[0]))
-curve = engine.prepare(time, flux)
-print(curve.measure_many(cases))
-engine.clear_cache()
-```
+The [Blood API](src/photometry.blood) exposes `power` and `measure`. Invalid inputs or an unsolvable trial reject the batch and return an empty vector. The CLI writes diagnostics to stderr and exits with status 2. A write failure returns 1.
 
-Use finite inputs and one time unit throughout. Fixed windows exclude points exactly on the half-width boundary. Each trial needs samples both inside and outside. For repeated scans, keep the prepared snapshot and recreate it after a runtime failure. The original `bloodpy` and `indexed.bloodpy` imports remain available.
+- **[Weighted BLS](src/weighted.blood)** centers flux at the median, uses inverse-variance weights and folds observations by period. Missing errors select unit weights. Provided uncertainties must be finite and positive. The likelihood search uses the Blood task pool for independent period partitions. The runtime controls the physical thread count.
+- **[Direct photometry](src/direct.blood)** scans each observation. The strict transit window excludes both endpoints. Depth is the unweighted mean outside minus the mean inside.
+- **[Indexed photometry](src/indexed.blood)** centers flux and builds a prefix sum once per batch. For each cycle it finds the boundaries by binary search. Use the direct engine for unsorted data, extreme epoch offsets or very short periods.
 
-## Powered by Blood
+The search returns eight numbers per period in CSV order, `period,power,depth,depth_err,duration,transit_time,depth_snr,log_likelihood`. The time is the fitted center relative to the first cycle starting at the minimum timestamp. Only the likelihood objective is implemented. Keep durations positive and shorter than every trial period. The search caps phase bins at ten million and applies a 32-million-element workspace estimate.
 
-The [weighted kernel](bloodyastro_bls/kernel/main.blood) folds times into one period and adds two quantities to each phase bin. The first is centered flux multiplied by inverse variance. The second is inverse variance itself. Python divides the period grid among independent Wasm instances.
+The following excerpt from the [parallel search](src/photometry.blood) partitions the period grid without changing output order.
 
 ```blood
-for i in 0u64..n {
-    let time = data[i]
-    let phase = time - p * (time / p).floor()
-    let idx = (phase / step).to_u64() + 1
-    scratch[idx] += data[n + i]
-    scratch[offset + idx] += data[2 * n + i]
-}
+let parts = std.tasks.par_map(indices.view_of(), |i: u64| -> Vec<f64> {
+    chunk(data.view_of(), periods, durations, step, pad, origin, i * periods.len / jobs, (i + 1) * periods.len / jobs)
+})
 ```
 
-The [direct kernel](kernel/main.blood) instead measures the distance to the nearest transit center in cycles. This excerpt shows exactly how it classifies a sample.
-
-```blood
-let turns = (time[i] - epoch) / period
-let delta = turns - (turns + 0.5).floor()
-if delta.abs() < limit {
-    inside += 1
-    a += flux[i]
-} else {
-    b += flux[i]
-}
-```
-
-The [indexed kernel](indexed/kernel/main.blood) uses binary searches and prefix sums to avoid scanning every sample for each trial. Very short periods can erode that advantage. Both snippets above are excerpts from the linked functions.
-
-## Performance
-
-![Median elapsed times for three independent workloads. Numerical values and conditions follow.](docs/benchmarks.svg)
-
-| Workload | Comparison | BloodyAstro |
-| --- | --- | --- |
-| Three fixed trials per curve, Windows | Python + NumPy 7.24 ms | Batch 2.60 ms including upload, prepared 1.57 ms excluding setup |
-| 10,000 fixed trials, Linux, 2–100 days | Cython scan 6,534.09 ms | Indexed native 225.77 ms including preparation |
-| 10,000 fixed trials, Linux, 1–5 days | Cython scan 6,206.45 ms | Indexed native 1,060.45 ms including preparation |
-| Weighted BLS in Umbra, Windows | Astropy 6.1.7 31.75 s | 36.30 s with one thread, 12.27 s with four, 9.59 s with six |
-
-**What changes between rows?** The NumPy comparison measures data reuse and batching. The Cython comparison changes the algorithm. The Astropy comparison includes parallelism, with a slower single-thread median. These experiments cannot isolate a language or compiler speedup.
-
-- **[Fixed windows](speed.json)** · 162 curves, 9,711,377 samples, one warmup and seven randomized rounds per curve. [Anonymized timings](speed.csv) exclude file reads and engine initialization. Counts matched Astropy's transit mask. Maximum absolute depth discrepancy was below 2.45 × 10⁻¹⁴.
-- **[Indexed windows](indexed/bench.json)** · One synthetic 64,795-point curve, one warmup and five randomized rounds on a shared Linux host with a 90% CPU quota. See the [reproduction guide](indexed/README.md).
-- **[Weighted search](bloodyastro_bls/README.md#integration-measurements)** · A separate Umbra integration measured 162 curves across seven Windows hosts. Six threads achieved a median paired speedup of 3.67× against Astropy. The private curves and integration pipeline are unavailable here. The bundled synthetic tests check numerical agreement independently.
-
-## Build from source
-
-The original build scripts target Blood 0.0.20. On Linux x86-64 with the local toolchain installed, run the scripts from their respective directories.
+## Validation and timing
 
 ```sh
-bash build.sh
-(cd indexed && bash build.sh)
-(cd bloodyastro_bls && bash build.sh)
+blood test --release
+blood lint
+blood bench --samples 11 --warmup-ms 100 --min-ms 50 src/bench.blood
 ```
 
-The first two commands build native shared libraries and Wasm modules. The last builds the weighted Wasm module. Only load trusted binaries. Keep each wrapper paired with its own build. From the repository root, use `Engine('libkernel.so')` or `IndexedEngine('indexed/libkernel.so')` for native execution.
+[Six native tests](src/photometry_tests.blood) cover injected transit recovery, serial and parallel agreement, strict boundaries, repeated timestamps, invalid inputs, CSV parsing and 1,024 direct versus indexed trials.
 
-## Check the results
+![Native Blood benchmarks with median wall time in milliseconds](docs/benchmarks.svg)
 
-```sh
-python test_bls.py
-python test_fast.py
-python test_index.py
-python verify.py
-```
+| Native benchmark | Median | p95 | Peak RSS |
+| --- | ---: | ---: | ---: |
+| Direct, 256 windows | 4.546 ms | 4.636 ms | 3.7 MiB |
+| Indexed, 256 windows | 1.137 ms | 1.147 ms | 4.1 MiB |
+| Weighted BLS, 401 periods | 5.319 ms | 5.622 ms | 3.6 MiB |
 
-The BLS suite compares weighted and unweighted periodograms against Astropy at one, four and six workers. The other tests cover strict boundaries, batching, repeated timestamps, invalid inputs and recovery from runtime failures.
+Single Windows x86-64 run on a Ryzen 5 5600G with Blood 0.0.21, release optimization. [Direct and indexed](src/bench.blood) use the same 16,384 points and 256 trials. Indexed timing includes prefix preparation. BLS times one serial search chunk on 3,000 preprocessed samples and three durations. These microbenchmarks exclude CSV I/O. They do not measure a speedup over Python or end-to-end Umbra throughput.
 
-For custom timing runs, use a separate checkout because the benchmark scripts overwrite their result files. Run `python speed.py CURVE_DIRECTORY 7` with local `KIC_*.npz` files containing finite `time` and `flux` arrays, at least 121 usable samples and valid groups for each trial. The [archived wrapper](measured/bloodyastro.py) predates cache recovery changes. The original and optimized builds also used different flags. For the Linux synthetic comparisons, see [native-bench.sh](native-bench.sh) and [indexed/run.sh](indexed/run.sh).
+### External cross-checks
+
+The validation harness used the [previous bindings](https://github.com/CarrascoOlmedoDevs/BloodyAstro/tree/python-v1) outside this package. The comparison used all eight output fields, including the duplicate likelihood field.
+
+- The [seeded synthetic case](https://github.com/CarrascoOlmedoDevs/BloodyAstro/blob/python-v1/test_bls.py) used 5,500 samples, 321 periods, four durations, weighted and unweighted inputs, oversampling 5 and 10, and 1, 4 and 6 partitions. All 30,816 values matched the previous implementation bit for bit and agreed with Astropy within absolute and relative tolerances of 1e-12.
+- A local regression used 162 private curves with 9,711,377 measurements. Each curve used 97 geometrically spaced periods from 0.5 to 100 days, durations of 0.05, 0.10, 0.15 and 0.25 days, four partitions and oversampling 10. All 125,712 values matched the previous Wasm implementation bit for bit. Raw observations are excluded. This checks that specific grid only.
 
 ## License and attribution
 
-Original BloodyAstro contributions are available under the [MIT License](LICENSE). The weighted BLS implementation follows Astropy 6.1.7. The [Astropy copyright and BSD license](bloodyastro_bls/ASTROPY-LICENSE.rst) continue to apply to the derived code and its binary distribution.
+Original contributions are [MIT licensed](LICENSE). The weighted BLS implementation follows Astropy 6.1.7. Preserve its [BSD license and attribution](ASTROPY-LICENSE.rst) with derived source and binaries.
 
-Built by [CarrascoOlmedoDevs](https://github.com/CarrascoOlmedoDevs). BloodyAstro is an independent community project, unaffiliated with the Blood language team.
+Built by [CarrascoOlmedoDevs](https://github.com/CarrascoOlmedoDevs). Independent community project, unaffiliated with the Blood language team.

@@ -1,10 +1,9 @@
-namespace kernel
+namespace bloodyastro
 
 // Astropy 6.1.7 fast BLS compatibility. See ASTROPY-LICENSE.rst.
 // data = relative time, centered flux times weight, weight (separate blocks).
 // grid = bin size, oversample, duration count, widths in bins, periods.
-@export("bls_power")
-pub fn bls_power(data: [f64], grid: [f64], mut scratch: [f64], mut result: [f64]) -> i32 {
+priv fn weighted_kernel(data: [f64], grid: [f64], mut scratch: Vec<f64>, mut result: Vec<f64>) -> i32 {
     let n = data.len / 3
     if n == 0 { return 1 }
     if grid.len < 5 { return 1 }
@@ -13,7 +12,7 @@ pub fn bls_power(data: [f64], grid: [f64], mut scratch: [f64], mut result: [f64]
     let nd = grid[2].to_u64()
     if nd >= grid.len - 3 { return 1 }
     let count = grid.len - nd - 3
-    if result.len != count * 5 { return 1 }
+    if result.len() != count * 5 { return 1 }
     let total = 0.0
     let weight = 0.0
     for i in 0u64..n {
@@ -24,11 +23,13 @@ pub fn bls_power(data: [f64], grid: [f64], mut scratch: [f64], mut result: [f64]
         let p = grid[3 + nd + j]
         let bins = (p / step).ceil().to_u64() + pad
         let offset = bins + 1
-        if scratch.len < 2 * offset { return 2 }
+        if scratch.len() < 2 * offset { return 2 }
         for i in 0u64..(2 * offset) { scratch[i] = 0.0 }
         for i in 0u64..n {
             let time = data[i]
             let phase = time - p * (time / p).floor()
+            // Rounding at an exact multiple can leave a tiny negative residual.
+            if !phase.is_finite() || phase <= -step || phase / step >= bins.to_f64() { return 5 }
             let idx = (phase / step).to_u64() + 1
             scratch[idx] += data[n + i]
             scratch[offset + idx] += data[2 * n + i]

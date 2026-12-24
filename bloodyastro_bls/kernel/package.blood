@@ -1,4 +1,0 @@
-Package {
-    name: "kernel"
-    ffi: Ffi { symbols: ["bls_power"] }
-}

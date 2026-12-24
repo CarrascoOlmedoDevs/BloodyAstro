@@ -1,12 +1,11 @@
-namespace kernel
+namespace bloodyastro
 
 // Binary search the exact phase predicates, including the strict window edges.
-@export("transit_depth")
-pub fn transit_depth(time: [f64], prefix: [f64], trial: [f64], mut result: [f64]) -> i32 {
+priv fn indexed_kernel(time: [f64], prefix: [f64], trial: [f64], mut result: Vec<f64>) -> i32 {
     let n = time.len
     if n == 0 { return 1 }
     if prefix.len != n + 1 { return 1 }
-    if result.len != trial.len { return 3 }
+    if result.len() != trial.len { return 3 }
     if trial.len % 3 != 0 { return 6 }
     let count = trial.len / 3
     for j in 0u64..count {

@@ -1,10 +1,9 @@
-namespace kernel
+namespace bloodyastro
 
 // Trial and output are parallel triplets. Keep phase arithmetic identical to v1.
-@export("transit_depth")
-pub fn transit_depth(time: [f64], flux: [f64], trial: [f64], mut result: [f64]) -> i32 {
+priv fn direct_kernel(time: [f64], flux: [f64], trial: [f64], mut result: Vec<f64>) -> i32 {
     if time.len != flux.len { return 1 }
-    if result.len != trial.len { return 3 }
+    if result.len() != trial.len { return 3 }
     if trial.len % 3 != 0 { return 6 }
     let count = trial.len / 3
     for j in 0u64..count {
@@ -20,6 +19,7 @@ pub fn transit_depth(time: [f64], flux: [f64], trial: [f64], mut result: [f64]) 
         let b = 0.0
         for i in 0u64..time.len {
             let turns = (time[i] - epoch) / period
+            if !turns.is_finite() { return 7 }
             let delta = turns - (turns + 0.5).floor()
             if delta.abs() < limit {
                 inside += 1

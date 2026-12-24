@@ -1,0 +1,102 @@
+namespace bloodyastro
+
+test "strict half-width edges, repeated samples and both engines" {
+    let t: Vec<f64> = [0.0, 0.125, 0.5, 0.875, 1.0, 1.0]
+    let f: Vec<f64> = [0.99, 1.0, 1.0, 1.0, 0.99, 0.99]
+    let grid: Vec<f64> = [1.0, 0.25, 0.0, 2.0, 0.25, 1.0]
+    for mode in [false, true] {
+        let v = measure(t.view_of(), f.view_of(), grid.view_of(), mode)
+        assert v.len() == 6
+        assert (v[0] - 0.01).abs() < 1.0e-14
+        assert v[1] == 3.0 && v[2] == 3.0 && v[4] == 2.0 && v[5] == 4.0
+    }
+}
+
+test "fixed windows reject empty groups and invalid input" {
+    let t: Vec<f64> = [0.5, 0.0]
+    let f: Vec<f64> = [1.0, 0.99]
+    let grid: Vec<f64> = [1.0, 0.1, 0.0]
+    assert measure(t.view_of(), f.view_of(), grid.view_of(), true).len() == 0
+    assert measure(t.view_of(), f.view_of(), grid.view_of(), false).len() == 3
+    grid[2] = 0.25
+    assert measure(t.view_of(), f.view_of(), grid.view_of(), false).len() == 0
+    grid[1] = -1.0
+    assert measure(t.view_of(), f.view_of(), grid.view_of(), false).len() == 0
+    grid[1] = std.f64.NAN
+    assert measure(t.view_of(), f.view_of(), grid.view_of(), false).len() == 0
+}
+
+test "BLS recovers the injection and preserves every output bit across uneven partitions" {
+    let t: Vec<f64> = [i.to_f64() / 50.0 for i in 0u64..3000]
+    let f: Vec<f64> = [if i % 150 < 4 || i % 150 > 146 { 0.99 } else { 1.0 } for i in 0u64..3000]
+    let p: Vec<f64> = [2.5 + i.to_f64() / 400.0 for i in 0u64..401]
+    let d: Vec<f64> = [0.08, 0.14, 0.20]
+    provide { std.tasks.PoolTasks } {
+        for weighted in [true, false] {
+            let e: Vec<f64> = if weighted { Vec.filled(t.len(), 0.001) } else { [] }
+            for pad in [5u64, 10u64] {
+                let v = power(t.view_of(), f.view_of(), e.view_of(), p.view_of(), d.view_of(), pad, 1)
+                assert v.len() == 3208
+                for i in 0u64..401 { assert v[i * 8 + 1] <= v[1601] }
+                assert v[1600] == 3.0
+                if weighted && pad == 10 {
+                    assert (v[1601] - 6363.636363636375).abs() < 1.0e-8
+                    assert (v[1602] - 0.0090909090909091).abs() < 1.0e-14
+                }
+                for jobs in [4u64, 6u64] {
+                    let r = power(t.view_of(), f.view_of(), e.view_of(), p.view_of(), d.view_of(), pad, jobs)
+                    assert r.len() == v.len()
+                    for i in 0u64..v.len() { assert r[i].to_bits() == v[i].to_bits() }
+                }
+            }
+        }
+    }
+}
+
+test "BLS validates dimensions weights workspace and parallelism" {
+    let t: Vec<f64> = [0.0, 0.1, 0.5]
+    let f: Vec<f64> = [0.99, 1.0, 1.0]
+    let e: Vec<f64> = [1.0, 0.0, 1.0]
+    let p: Vec<f64> = [1.0]
+    let d: Vec<f64> = [0.1]
+    provide { std.tasks.PoolTasks } {
+        assert power(t.view_of(), f.view_of(), e.view_of(), p.view_of(), d.view_of(), 10, 1).len() == 0
+        e[1] = 1.0
+        for jobs in [0u64, 13u64] {
+            assert power(t.view_of(), f.view_of(), e.view_of(), p.view_of(), d.view_of(), 10, jobs).len() == 0
+        }
+        for duration in [0.0f64, 1.0, 1.0e-12] {
+            d[0] = duration
+            assert power(t.view_of(), f.view_of(), e.view_of(), p.view_of(), d.view_of(), 10, 1).len() == 0
+        }
+    }
+}
+
+test "CSV accepts optional headers and CRLF, rejects ragged rows and invalid weights" {
+    let t: Vec<f64> = []
+    let f: Vec<f64> = []
+    let e: Vec<f64> = []
+    assert read_curve("time,flux,error\r\n0,0.99,0.1\r\n1,1,0.2\r\n", mut t, mut f, mut e)
+    assert t.len() == 2 && f[0] == 0.99 && e[1] == 0.2
+    assert !read_curve("time,flux\n1,2,3", mut t, mut f, mut e)
+    assert !read_curve("0,1,0", mut t, mut f, mut e)
+    assert !read_curve("0,invalid", mut t, mut f, mut e)
+}
+
+test "independent fixed-window algorithms agree on a deterministic grid" {
+    let t: Vec<f64> = [i.to_f64() / 64.0 for i in 0u64..4096]
+    let f: Vec<f64> = [if i % 192 < 5 { 0.99 } else { 1.0 } for i in 0u64..4096]
+    let trials: Vec<f64> = []
+    for i in 0u64..1024 {
+        trials.push(1.0 + i.to_f64() / 128.0)
+        trials.push(0.125)
+        trials.push(0.0)
+    }
+    let a = measure(t.view_of(), f.view_of(), trials.view_of(), false)
+    let b = measure(t.view_of(), f.view_of(), trials.view_of(), true)
+    assert a.len() == 3072 && b.len() == a.len()
+    for i in 0u64..a.len() {
+        if i % 3 == 0 { assert (a[i] - b[i]).abs() < 1.0e-12 }
+        else { assert a[i] == b[i] }
+    }
+}
