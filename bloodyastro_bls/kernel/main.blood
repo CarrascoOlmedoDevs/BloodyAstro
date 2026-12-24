@@ -1,0 +1,71 @@
+namespace kernel
+
+// Astropy 6.1.7 fast BLS compatibility. See ASTROPY-LICENSE.rst.
+// data = relative time, centered flux times weight, weight (separate blocks).
+// grid = bin size, oversample, duration count, widths in bins, periods.
+@export("bls_power")
+pub fn bls_power(data: [f64], grid: [f64], mut scratch: [f64], mut result: [f64]) -> i32 {
+    let n = data.len / 3
+    if n == 0 { return 1 }
+    if grid.len < 5 { return 1 }
+    let step = grid[0]
+    let pad = grid[1].to_u64()
+    let nd = grid[2].to_u64()
+    if nd >= grid.len - 3 { return 1 }
+    let count = grid.len - nd - 3
+    if result.len != count * 5 { return 1 }
+    let total = 0.0
+    let weight = 0.0
+    for i in 0u64..n {
+        total += data[n + i]
+        weight += data[2 * n + i]
+    }
+    for j in 0u64..count {
+        let p = grid[3 + nd + j]
+        let bins = (p / step).ceil().to_u64() + pad
+        let offset = bins + 1
+        if scratch.len < 2 * offset { return 2 }
+        for i in 0u64..(2 * offset) { scratch[i] = 0.0 }
+        for i in 0u64..n {
+            let time = data[i]
+            let phase = time - p * (time / p).floor()
+            let idx = (phase / step).to_u64() + 1
+            scratch[idx] += data[n + i]
+            scratch[offset + idx] += data[2 * n + i]
+        }
+        for i in 0u64..pad {
+            let idx = bins - pad + i
+            scratch[idx] = scratch[i + 1]
+            scratch[offset + idx] = scratch[offset + i + 1]
+        }
+        for i in 1u64..offset {
+            scratch[i] += scratch[i - 1]
+            scratch[offset + i] += scratch[offset + i - 1]
+        }
+        let best = -1.0
+        let out = j * 5
+        for k in 0u64..nd {
+            let width = grid[3 + k].to_u64()
+            if width > bins { return 3 }
+            for i in 0u64..(offset - width) {
+                let w = scratch[offset + i + width] - scratch[offset + i]
+                let rest = weight - w
+                if w >= 2.220446049250313e-16 && rest >= 2.220446049250313e-16 {
+                    let s = scratch[i + width] - scratch[i]
+                    let dep = (total - s) / rest - s / w
+                    let score = 0.5 * w * dep * dep
+                    if dep >= 0.0 && score > best {
+                        best = score
+                        result[out] = best
+                        result[out + 1] = dep
+                        result[out + 2] = 1.0 / w + 1.0 / rest
+                        result[out + 3] = width.to_f64() * step
+                        result[out + 4] = i.to_f64() * step
+                    }
+                }
+            }
+        }
+        if best < 0.0 { return 4 }
+    }
+    0
+}

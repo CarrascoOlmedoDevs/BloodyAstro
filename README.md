@@ -1,5 +1,7 @@
 # BloodyAstro
 
+Search for periodic transits across periods, phases and durations with [weighted box least squares](bloodyastro_bls/README.md). The new Blood kernel supports parallel WebAssembly execution.
+
 Measure unweighted transit depths at fixed periods, durations and epochs using Python and Blood. Choose WebAssembly or native Linux. For sorted light curves and large trial grids, see the [indexed engine and reproducible benchmark](indexed/README.md).
 
 ## Quick start
@@ -10,6 +12,7 @@ Clone the repository and run the commands from its root using Python 3.11. The o
 git clone https://github.com/CarrascoOlmedoDevs/BloodyAstro.git
 cd BloodyAstro
 python -m pip install -r requirements.txt
+python test_bls.py
 python test_fast.py
 python test_index.py
 python verify.py
@@ -19,7 +22,8 @@ The included speed.csv uses anonymous curve labels. Raw observations are exclude
 
 ## Direct engine
 
-Use Python 3.11 and pip install -r requirements.txt. Run python test_fast.py and python verify.py kernel.wasm from this directory. The default engine loads WebAssembly. Engine('libkernel.so') loads the supplied native Linux x86-64 build. Load trusted binaries only. Rebuild with Blood 0.0.20 and bash build.sh on Linux.
+Use Python 3.11 and pip install -r requirements.txt. Run python test_bls.py
+python test_fast.py and python verify.py kernel.wasm from this directory. The default engine loads WebAssembly. Engine('libkernel.so') loads the supplied native Linux x86-64 build. Load trusted binaries only. Rebuild with Blood 0.0.20 and bash build.sh on Linux.
 
 ```python
 import numpy as np
